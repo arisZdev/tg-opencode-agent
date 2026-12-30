@@ -78,10 +78,13 @@ up_ok=""
 for i in 1 2 3 4 5; do
   if sudo tailscale up --authkey="$TS_AUTHKEY" --hostname=gh-agent --timeout=90s 2>/tmp/tsup.err; then
     SELF="$(sudo tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // ""' | sed 's/\.$//')"
-    if [ "$SELF" = "gh-agent" ]; then up_ok=1; break; fi
-    say "hostname came up as '$SELF' (clash with previous node?) — retrying"
-    sudo tailscale logout >/dev/null 2>&1
-    sleep 10
+    # DNSName is the full MagicDNS name (gh-agent.<tailnet>.ts.net); a clash
+    # would come up as gh-agent-1.<tailnet>.ts.net
+    case "$SELF" in
+      gh-agent|gh-agent.*) up_ok=1; break ;;
+      *) say "hostname came up as '$SELF' (clash with previous node?) — retrying"
+         sudo tailscale logout >/dev/null 2>&1; sleep 10 ;;
+    esac
   else
     say "tailscale up failed (attempt $i): $(head -c 300 /tmp/tsup.err)"
     sleep 10
