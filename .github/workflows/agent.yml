@@ -2,8 +2,14 @@ name: opencode-agent
 
 on:
   repository_dispatch:
-    types: [agent-boot, agent-task]
+    types: [agent-boot, agent-task, agent-serve]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'poll (daemon) | serve (mobile-app host)'
+        required: false
+        default: 'poll'
+        type: string
 
 # GITHUB_TOKEN may re-dispatch this workflow (runner-window renewal fallback)
 permissions:
@@ -30,6 +36,9 @@ jobs:
 
       - name: Run agent
         env:
+          # repository_dispatch -> github.event.action; workflow_dispatch -> inputs.mode
+          RUN_MODE: ${{ github.event.action == 'agent-serve' && 'serve' || github.event.inputs.mode }}
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
           TASK_ID: ${{ github.event.client_payload.task_id }}
           TASK_TOKEN: ${{ github.event.client_payload.task_token }}
           MODEL: ${{ github.event.client_payload.model }}
@@ -39,4 +48,10 @@ jobs:
           # runner token must never travel through client_payload (public repo!)
           RUNNER_TOKEN: ${{ secrets.RUNNER_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash scripts/task-wrapper.sh
+        run: |
+          if [ "${RUN_MODE:-poll}" = "serve" ]; then
+            if [ -z "$TS_AUTHKEY" ]; then echo "FATAL: TS_AUTHKEY secret missing"; exit 1; fi
+            bash scripts/serve-wrapper.sh
+          else
+            bash scripts/task-wrapper.sh
+          fi
